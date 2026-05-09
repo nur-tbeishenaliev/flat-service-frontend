@@ -1,0 +1,85 @@
+<script setup lang="ts">
+import { clearSession } from '../auth/session';
+import router from '../router';
+</script>
+
+<template>
+  <section class="page">
+    <header class="header">
+      <h1 class="title">База строительных объектов</h1>
+      <button
+        class="button button-secondary"
+        type="button"
+        @click="
+          () => {
+            clearSession();
+            router.replace({ name: 'login' });
+          }
+        "
+      >
+        Выйти
+      </button>
+    </header>
+
+    <div class="card">
+      <p class="muted">
+        Приложение в котором хранятся строительные объекты.
+      </p>
+
+      <div class="actions">
+        <button class="button" type="button" @click="router.push({ name: 'users' })">Пользователи</button>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 24px;
+}
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.title {
+  font-size: 22px;
+  font-weight: 700;
+  margin: 0;
+}
+.card {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 12px;
+  padding: 16px;
+}
+.muted {
+  margin: 0;
+  opacity: 0.8;
+}
+.actions {
+  margin-top: 14px;
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.button {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: inherit;
+  border-radius: 10px;
+  padding: 10px 12px;
+  cursor: pointer;
+}
+.button:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+.button-secondary {
+  opacity: 0.9;
+}
+</style>
+
