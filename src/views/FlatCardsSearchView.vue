@@ -1,0 +1,994 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref, watch } from 'vue';
+import router from '../router';
+import { searchCards, type CardListItem, type CardSearchDictionaryValues, type CardSearchPageResponse } from '../api/cards';
+import { getRegionDictionary, getSeriesDictionary, getStateDictionary, type DictionaryTreeNode } from '../api/dictionary';
+
+const CURRENCY_OPTIONS = [
+  { value: 'SOM' as const, label: 'сом' },
+  { value: 'DOLLAR' as const, label: '$' },
+];
+
+const STATUS_OPTIONS = [
+  { value: 'ACTIVE' as const, label: 'Активный' },
+  { value: 'COMPLETED' as const, label: 'Завершенный' },
+  { value: 'CANCELED' as const, label: 'Отменен' },
+  { value: 'IN_ARCHIVE' as const, label: 'В архиве' },
+];
+
+const SORT_BY_OPTIONS = [
+  { value: 'price', label: 'Цена' },
+  { value: 'id', label: 'ID' },
+  { value: 'createdAt', label: 'Дата создания' },
+  { value: 'updatedAt', label: 'Дата обновления' },
+];
+
+const SORT_DIR_OPTIONS = [
+  { value: 'asc', label: 'По возрастанию' },
+  { value: 'desc', label: 'По убыванию' },
+];
+
+const keyWord = ref('');
+const roomAmountNum = ref<number | null>(null);
+/** Мин./макс. цена в фильтре — double (числовые поля). */
+const minPrice = ref<number | null>(null);
+const maxPrice = ref<number | null>(null);
+const currencyType = ref<string | null>(null);
+const status = ref<string | null>(null);
+const stateId = ref<number | null>(null);
+
+const sortBy = ref('price');
+const sortDir = ref('desc');
+const page = ref(0);
+const size = ref(10);
+
+const priceError = ref('');
+
+const regionTree = ref<DictionaryTreeNode[]>([]);
+const states = ref<DictionaryTreeNode[]>([]);
+const seriesList = ref<DictionaryTreeNode[]>([]);
+
+/** Регионы / районы / серии — массивы для Naive UI n-select multiple */
+const selectedRootIds = ref<number[]>([]);
+const selectedDistrictIds = ref<number[]>([]);
+const selectedSeriesIds = ref<number[]>([]);
+
+const loading = ref(false);
+const result = ref<CardSearchPageResponse | null>(null);
+
+const rows = computed(() => result.value?.content ?? []);
+const totalPages = computed(() => result.value?.totalPages ?? 0);
+const isFirst = computed(() => result.value?.first ?? true);
+const isLast = computed(() => result.value?.last ?? true);
+
+/** Районы только внутри выбранных регионов */
+const districtOptions = computed(() => {
+  const out: DictionaryTreeNode[] = [];
+  for (const root of regionTree.value) {
+    if (!selectedRootIds.value.includes(root.id)) continue;
+    for (const ch of root.children ?? []) {
+      out.push(ch);
+    }
+  }
+  return out;
+});
+
+const regionSelectOptions = computed(() => regionTree.value.map((r) => ({ label: r.name, value: r.id })));
+const districtSelectOptions = computed(() => districtOptions.value.map((d) => ({ label: d.name, value: d.id })));
+const seriesSelectOptions = computed(() => seriesList.value.map((s) => ({ label: s.name, value: s.id })));
+const currencySelectOptions = computed(() => CURRENCY_OPTIONS.map((c) => ({ label: c.label, value: c.value })));
+const statusSelectOptions = computed(() => STATUS_OPTIONS.map((s) => ({ label: s.label, value: s.value })));
+const stateSelectOptions = computed(() => states.value.map((st) => ({ label: st.name, value: st.id })));
+const sortByOptions = computed(() => SORT_BY_OPTIONS.map((o) => ({ label: o.label, value: o.value })));
+const sortDirOptions = computed(() => SORT_DIR_OPTIONS.map((o) => ({ label: o.label, value: o.value })));
+const pageSizeOptions = computed(() =>
+  [5, 10, 20, 50].map((n) => ({ label: String(n), value: n })),
+);
+
+watch(
+  selectedRootIds,
+  () => {
+    const allow = new Set(districtOptions.value.map((d) => d.id));
+    selectedDistrictIds.value = selectedDistrictIds.value.filter((id) => allow.has(id));
+  },
+  { deep: true },
+);
+
+function validatePrices(): boolean {
+  priceError.value = '';
+  const minP = minPrice.value;
+  const maxP = maxPrice.value;
+  if (minP !== null && maxP !== null && maxP <= minP) {
+    priceError.value = 'Максимальная цена должна быть больше минимальной';
+    return false;
+  }
+  return true;
+}
+
+function findTreeNode(id: number): DictionaryTreeNode | undefined {
+  for (const r of regionTree.value) {
+    if (r.id === id) return r;
+    for (const ch of r.children ?? []) {
+      if (ch.id === id) return ch;
+    }
+  }
+  return undefined;
+}
+
+function buildDictionaryValues(): CardSearchDictionaryValues | null {
+  const out: CardSearchDictionaryValues = {};
+
+  const byType: Record<string, { id: number; name: string }[]> = {};
+
+  for (const rid of selectedRootIds.value) {
+    const node = regionTree.value.find((r) => r.id === rid);
+    if (node) {
+      const t = node.type || 'REGION';
+      if (!byType[t]) byType[t] = [];
+      byType[t].push({ id: node.id, name: node.name });
+    }
+  }
+
+  for (const did of selectedDistrictIds.value) {
+    const node = findTreeNode(did);
+    if (node) {
+      const t = node.type || 'DISTRICT';
+      if (!byType[t]) byType[t] = [];
+      byType[t].push({ id: node.id, name: node.name });
+    }
+  }
+
+  for (const [k, arr] of Object.entries(byType)) {
+    if (arr.length > 0) out[k] = arr;
+  }
+
+  if (stateId.value !== null) {
+    const st = states.value.find((s) => s.id === stateId.value);
+    if (st) {
+      out.STATE = [{ id: st.id, name: st.name }];
+    }
+  }
+
+  const seriesEntries: { id: number; name: string }[] = [];
+  for (const s of seriesList.value) {
+    if (selectedSeriesIds.value.includes(s.id)) {
+      seriesEntries.push({ id: s.id, name: s.name });
+    }
+  }
+  if (seriesEntries.length > 0) {
+    out.SERIES = seriesEntries;
+  }
+
+  return Object.keys(out).length > 0 ? out : null;
+}
+
+function buildSearchBody(forPage: number): Parameters<typeof searchCards>[0] {
+  const minP = minPrice.value;
+  const maxP = maxPrice.value;
+  const kw = keyWord.value.trim();
+  const ra = roomAmountNum.value;
+
+  return {
+    keyWord: kw || null,
+    roomAmount: ra,
+    currencyType: currencyType.value,
+    status: status.value,
+    maxPrice: maxP,
+    minPrice: minP,
+    dictionaryValues: buildDictionaryValues(),
+    sortBy: sortBy.value,
+    sortDir: sortDir.value,
+    page: forPage,
+    size: size.value,
+  };
+}
+
+async function fetchPage(nextPage = page.value) {
+  if (!validatePrices()) return;
+  loading.value = true;
+  try {
+    page.value = nextPage;
+    const res = await searchCards(buildSearchBody(page.value));
+    if (!res.ok) return;
+    result.value = (await res.json()) as CardSearchPageResponse;
+  } finally {
+    loading.value = false;
+  }
+}
+
+async function onSearch() {
+  await fetchPage(0);
+}
+
+async function loadDictionaries() {
+  const [r1, r2, r3] = await Promise.all([getRegionDictionary(), getStateDictionary(), getSeriesDictionary()]);
+  if (r1.ok) {
+    const data = (await r1.json()) as DictionaryTreeNode[];
+    regionTree.value = Array.isArray(data) ? data : [];
+  }
+  if (r2.ok) {
+    const data = (await r2.json()) as DictionaryTreeNode[];
+    states.value = Array.isArray(data) ? data : [];
+  }
+  if (r3.ok) {
+    const data = (await r3.json()) as DictionaryTreeNode[];
+    seriesList.value = Array.isArray(data) ? data : [];
+  }
+}
+
+/** Индекс слайда по id карточки */
+const slideByCardId = reactive<Record<number, number>>({});
+
+function getSlideIndex(cardId: number) {
+  return slideByCardId[cardId] ?? 0;
+}
+
+function setSlideIndex(cardId: number, idx: number) {
+  slideByCardId[cardId] = idx;
+}
+
+const imageLoadFailed = reactive<Record<number, boolean>>({});
+
+function nextSlide(row: CardListItem) {
+  const n = row.images?.length ?? 0;
+  if (n <= 1) return;
+  imageLoadFailed[row.id] = false;
+  setSlideIndex(row.id, (getSlideIndex(row.id) + 1) % n);
+}
+
+function prevSlide(row: CardListItem) {
+  const n = row.images?.length ?? 0;
+  if (n <= 1) return;
+  imageLoadFailed[row.id] = false;
+  setSlideIndex(row.id, (getSlideIndex(row.id) - 1 + n) % n);
+}
+
+/**
+ * URL превью фото. Когда дадите роут на бэке, задайте в `.env`:
+ * `VITE_CARD_IMAGE_URL_TEMPLATE=/flat-service/.../images/{id}`
+ * (поддерживаются плейсхолдеры `{id}` и `{fileName}`).
+ */
+function cardImageSrc(row: CardListItem): string | null {
+  const imgs = row.images;
+  if (!imgs?.length) return null;
+  const idx = getSlideIndex(row.id);
+  const img = imgs[idx] ?? imgs[0];
+  const tpl = import.meta.env.VITE_CARD_IMAGE_URL_TEMPLATE as string | undefined;
+  if (tpl?.trim()) {
+    return tpl.replaceAll('{id}', String(img.id)).replaceAll('{fileName}', encodeURIComponent(img.fileName));
+  }
+  return `/flat-service/files/${img.id}`;
+}
+
+function currencyLabel(code: string | null | undefined): string {
+  if (code === 'SOM') return 'сом';
+  if (code === 'DOLLAR') return '$';
+  return code ?? '—';
+}
+
+function formatCost(row: CardListItem): string {
+  if (row.price == null) return '—';
+  const cur = currencyLabel(row.currencyType);
+  return `${row.price} ${cur}`;
+}
+
+const detailCard = ref<CardListItem | null>(null);
+
+function openDetails(row: CardListItem) {
+  detailCard.value = row;
+}
+
+function closeDetails() {
+  detailCard.value = null;
+}
+
+function formatJson(value: unknown): string {
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
+  }
+}
+
+function onAddCard() {
+  /* API позже */
+}
+
+function onEditCard(_row: CardListItem) {
+  /* API позже */
+}
+
+function onDeleteCard(_row: CardListItem) {
+  /* API позже */
+}
+
+onMounted(async () => {
+  await loadDictionaries();
+  void onSearch();
+});
+</script>
+
+<template>
+  <section class="page naive-search-page">
+      <header class="header">
+        <div class="titleWrap">
+          <n-button quaternary size="small" @click="router.push({ name: 'home' })">← На главную</n-button>
+          <h1 class="title">Поиск объявлений</h1>
+        </div>
+      </header>
+
+      <n-card class="searchCard" size="small" title="Параметры поиска">
+        <n-form :show-feedback="false" label-placement="left" label-width="auto" size="small">
+          <n-grid :cols="24" :x-gap="12" :y-gap="10">
+            <n-form-item-gi :span="12" label="Ключевое слово">
+              <n-input v-model:value="keyWord" clearable placeholder="Необязательно" />
+            </n-form-item-gi>
+            <n-form-item-gi :span="12" label="Комнат">
+              <n-input-number
+                v-model:value="roomAmountNum"
+                class="fullWidthNum"
+                clearable
+                :min="0"
+                :step="1"
+                :show-button="false"
+                placeholder="Необязательно"
+              />
+            </n-form-item-gi>
+
+            <n-form-item-gi :span="12" label="Мин. цена">
+              <n-input-number
+                v-model:value="minPrice"
+                class="fullWidthNum"
+                clearable
+                :min="0"
+                :precision="2"
+                :show-button="false"
+                placeholder="Необязательно"
+              />
+            </n-form-item-gi>
+            <n-form-item-gi :span="12" label="Макс. цена">
+              <n-input-number
+                v-model:value="maxPrice"
+                class="fullWidthNum"
+                clearable
+                :min="0"
+                :precision="2"
+                :show-button="false"
+                placeholder="Необязательно"
+              />
+            </n-form-item-gi>
+
+            <n-form-item-gi v-if="priceError" :span="24">
+              <n-text type="error">{{ priceError }}</n-text>
+            </n-form-item-gi>
+
+            <n-form-item-gi :span="8" label="Валюта">
+              <n-select
+                v-model:value="currencyType"
+                clearable
+                placeholder="Не выбрано"
+                :options="currencySelectOptions"
+              />
+            </n-form-item-gi>
+            <n-form-item-gi :span="8" label="Статус">
+              <n-select v-model:value="status" clearable placeholder="Не выбрано" :options="statusSelectOptions" />
+            </n-form-item-gi>
+            <n-form-item-gi :span="8" label="Состояние">
+              <n-select
+                v-model:value="stateId"
+                clearable
+                placeholder="Не выбрано"
+                :options="stateSelectOptions"
+              />
+            </n-form-item-gi>
+
+            <n-form-item-gi :span="24">
+              <n-divider title-placement="left" style="margin: 4px 0 0">Локация</n-divider>
+              <n-text depth="3" style="font-size: 12px; display: block; margin-bottom: 8px">
+                Сначала регионы, затем районы. Несколько значений — в поле со списком.
+              </n-text>
+            </n-form-item-gi>
+            <n-form-item-gi :span="12" label="Регионы">
+              <n-select
+                v-model:value="selectedRootIds"
+                multiple
+                filterable
+                clearable
+                placeholder="Регионы"
+                :options="regionSelectOptions"
+                max-tag-count="responsive"
+              />
+            </n-form-item-gi>
+            <n-form-item-gi :span="12" label="Районы">
+              <n-select
+                v-model:value="selectedDistrictIds"
+                multiple
+                filterable
+                clearable
+                placeholder="Районы"
+                :options="districtSelectOptions"
+                :disabled="districtSelectOptions.length === 0"
+                max-tag-count="responsive"
+              />
+            </n-form-item-gi>
+
+            <n-form-item-gi :span="24" label="Серия">
+              <n-select
+                v-model:value="selectedSeriesIds"
+                multiple
+                filterable
+                clearable
+                placeholder="Серии"
+                :options="seriesSelectOptions"
+                max-tag-count="responsive"
+              />
+            </n-form-item-gi>
+
+            <n-form-item-gi :span="8" label="Сортировка">
+              <n-select v-model:value="sortBy" :options="sortByOptions" />
+            </n-form-item-gi>
+            <n-form-item-gi :span="8" label="Направление">
+              <n-select v-model:value="sortDir" :options="sortDirOptions" />
+            </n-form-item-gi>
+            <n-form-item-gi :span="8" label="На странице">
+              <n-select v-model:value="size" :options="pageSizeOptions" @update:value="() => fetchPage(0)" />
+            </n-form-item-gi>
+
+            <n-form-item-gi :span="24">
+              <n-space justify="end">
+                <n-button type="primary" :loading="loading" @click="onSearch">Искать</n-button>
+              </n-space>
+            </n-form-item-gi>
+          </n-grid>
+        </n-form>
+      </n-card>
+
+    <div class="card resultsCard">
+      <div class="tableHeader">
+        <div class="pager">
+          <button class="button button-secondary" type="button" :disabled="loading || isFirst" @click="fetchPage(page - 1)">
+            Назад
+          </button>
+          <span class="muted">Стр. {{ (result?.number ?? 0) + 1 }} / {{ totalPages || 1 }}</span>
+          <button class="button button-secondary" type="button" :disabled="loading || isLast" @click="fetchPage(page + 1)">
+            Вперёд
+          </button>
+        </div>
+        <div class="resultsToolbar">
+          <span class="muted">Всего: {{ result?.totalElements ?? 0 }}</span>
+          <button class="button" type="button" title="Маршрут API будет добавлен позже" @click="onAddCard">Добавить</button>
+        </div>
+      </div>
+
+      <div v-if="!loading && rows.length === 0" class="emptyState muted">Нет результатов</div>
+
+      <article v-for="row in rows" :key="row.id" class="propertyCard">
+        <div class="mediaCol">
+          <div class="slider">
+            <div class="sliderViewport">
+              <div v-if="!row.images?.length || imageLoadFailed[row.id]" class="sliderPlaceholder">Нет фото</div>
+              <img
+                v-else
+                :key="`${row.id}-${getSlideIndex(row.id)}`"
+                class="sliderImg"
+                :src="cardImageSrc(row)!"
+                :alt="row.images![getSlideIndex(row.id)]?.fileName || 'Фото'"
+                loading="lazy"
+                @error="imageLoadFailed[row.id] = true"
+              />
+            </div>
+            <div v-if="(row.images?.length ?? 0) > 1" class="sliderNav">
+              <button type="button" class="sliderBtn" aria-label="Предыдущее фото" @click="prevSlide(row)">‹</button>
+              <span class="sliderCounter">{{ getSlideIndex(row.id) + 1 }} / {{ row.images?.length }}</span>
+              <button type="button" class="sliderBtn" aria-label="Следующее фото" @click="nextSlide(row)">›</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="infoCol">
+          <div class="summaryBlock">
+            <div class="summaryRow">
+              <span class="summaryLabel">Количество комнат</span>
+              <span class="summaryValue">{{ row.amountOfRooms ?? '—' }}</span>
+            </div>
+            <div class="summaryRow">
+              <span class="summaryLabel">Площадь</span>
+              <span class="summaryValue">{{ row.objectSize ?? '—' }}</span>
+            </div>
+            <div class="summaryRow">
+              <span class="summaryLabel">Этаж</span>
+              <span class="summaryValue">{{ row.floor ?? '—' }}</span>
+            </div>
+          </div>
+          <div class="summaryBlock summaryBlockBottom">
+            <div class="summaryRow">
+              <span class="summaryLabel">Стоимость</span>
+              <span class="summaryValue summaryStrong">{{ formatCost(row) }}</span>
+            </div>
+            <div class="summaryRow">
+              <span class="summaryLabel">Адрес</span>
+              <span class="summaryValue">{{ row.address ?? '—' }}</span>
+            </div>
+          </div>
+
+          <div class="cardActions">
+            <button class="button" type="button" @click="openDetails(row)">Детально</button>
+            <button
+              class="button button-secondary"
+              type="button"
+              title="Маршрут API будет добавлен позже"
+              @click="onEditCard(row)"
+            >
+              Изменить
+            </button>
+            <button
+              class="button button-danger"
+              type="button"
+              title="Маршрут API будет добавлен позже"
+              @click="onDeleteCard(row)"
+            >
+              Удалить
+            </button>
+          </div>
+        </div>
+      </article>
+    </div>
+
+    <div v-if="detailCard" class="overlay" role="dialog" aria-modal="true" @click.self="closeDetails">
+      <div class="detailModal">
+        <header class="detailHeader">
+          <h2 class="detailTitle">Объявление #{{ detailCard.id }}</h2>
+          <button type="button" class="iconBtn" aria-label="Закрыть" @click="closeDetails">✕</button>
+        </header>
+        <div class="detailBody">
+          <section class="detailSection">
+            <h3 class="detailSectionTitle">Основное</h3>
+            <dl class="detailDl">
+              <dt>ID</dt>
+              <dd>{{ detailCard.id }}</dd>
+              <dt>Описание</dt>
+              <dd class="detailMultiline">{{ detailCard.description ?? '—' }}</dd>
+              <dt>Цена</dt>
+              <dd>{{ formatCost(detailCard) }}</dd>
+              <dt>Тип валюты (код)</dt>
+              <dd>{{ detailCard.currencyType ?? '—' }}</dd>
+              <dt>Тип предложения</dt>
+              <dd>{{ detailCard.offerType ?? '—' }}</dd>
+              <dt>Этаж</dt>
+              <dd>{{ detailCard.floor ?? '—' }}</dd>
+              <dt>Площадь</dt>
+              <dd>{{ detailCard.objectSize ?? '—' }}</dd>
+              <dt>Комнат</dt>
+              <dd>{{ detailCard.amountOfRooms ?? '—' }}</dd>
+              <dt>Коммунальные</dt>
+              <dd>{{ detailCard.utilities ?? '—' }}</dd>
+              <dt>Адрес</dt>
+              <dd>{{ detailCard.address ?? '—' }}</dd>
+              <dt>Статус</dt>
+              <dd>{{ detailCard.status ?? '—' }}</dd>
+              <dt>Создано</dt>
+              <dd>{{ detailCard.createdAt ?? '—' }}</dd>
+              <dt>Обновлено</dt>
+              <dd>{{ detailCard.updatedAt ?? '—' }}</dd>
+            </dl>
+          </section>
+
+          <section class="detailSection">
+            <h3 class="detailSectionTitle">Изображения</h3>
+            <pre class="detailPre">{{ formatJson(detailCard.images ?? []) }}</pre>
+          </section>
+
+          <section class="detailSection">
+            <h3 class="detailSectionTitle">Владелец</h3>
+            <pre class="detailPre">{{ formatJson(detailCard.ownerInfo ?? null) }}</pre>
+          </section>
+
+          <section class="detailSection">
+            <h3 class="detailSectionTitle">Создал</h3>
+            <pre class="detailPre">{{ formatJson(detailCard.createdBy ?? null) }}</pre>
+          </section>
+
+          <section class="detailSection">
+            <h3 class="detailSectionTitle">Словари (dictionaryValues)</h3>
+            <pre class="detailPre">{{ formatJson(detailCard.dictionaryValues ?? null) }}</pre>
+          </section>
+        </div>
+        <footer class="detailFooter">
+          <button class="button button-secondary" type="button" @click="closeDetails">Закрыть</button>
+        </footer>
+      </div>
+    </div>
+    </section>
+</template>
+
+<style scoped>
+.page {
+  max-width: var(--app-content-max, min(1680px, calc(100vw - 48px)));
+  margin: 0 auto;
+  padding: 24px 0;
+}
+.header {
+  margin-bottom: 16px;
+}
+.titleWrap {
+  display: grid;
+  gap: 6px;
+}
+.title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+}
+.link {
+  background: transparent;
+  border: none;
+  color: inherit;
+  opacity: 0.85;
+  cursor: pointer;
+  padding: 0;
+  text-align: left;
+}
+.card {
+  border: 1px solid var(--app-ui-panel-border);
+  background: var(--app-ui-panel-bg);
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 16px;
+}
+.formCard {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.sectionTitle {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 800;
+}
+.grid2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.grid3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+.field {
+  display: grid;
+  gap: 6px;
+  font-weight: 700;
+  font-size: 13px;
+}
+.input {
+  border: 1px solid var(--app-ui-field-border);
+  background: var(--app-ui-field-bg);
+  color: inherit;
+  border-radius: 10px;
+  padding: 10px 12px;
+  outline: none;
+}
+.inputNumber::-webkit-outer-spin-button,
+.inputNumber::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.inputNumber {
+  appearance: textfield;
+  -moz-appearance: textfield;
+}
+.fieldError {
+  margin: 0;
+  color: var(--app-ui-error);
+  font-size: 13px;
+}
+.dictBlock {
+  border-top: 1px solid var(--app-ui-divider);
+  padding-top: 12px;
+}
+.dictTitle {
+  margin: 0 0 6px;
+  font-size: 14px;
+  font-weight: 700;
+}
+.dictBlockCompact {
+  padding-top: 10px;
+}
+.dictHint {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.4;
+  opacity: 0.72;
+}
+.locationRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  align-items: stretch;
+}
+.compactMulti {
+  width: 100%;
+  max-height: 132px;
+  overflow-y: auto;
+  padding: 6px 8px;
+  line-height: 1.35;
+}
+.compactMulti:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--app-ui-chip-border);
+  background: var(--app-ui-chip-bg);
+  cursor: pointer;
+  font-weight: 600;
+}
+.formActions {
+  display: flex;
+  justify-content: flex-end;
+}
+.button {
+  border: 1px solid var(--app-ui-field-border);
+  background: rgba(56, 189, 248, 0.18);
+  color: inherit;
+  border-radius: 10px;
+  padding: 10px 16px;
+  cursor: pointer;
+  font-weight: 700;
+}
+.button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.button-secondary {
+  background: var(--app-ui-secondary-btn-bg);
+}
+.button-danger {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.45);
+}
+.button-danger:hover:enabled {
+  background: rgba(239, 68, 68, 0.28);
+}
+.resultsCard {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.tableHeader {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.resultsToolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.muted {
+  opacity: 0.8;
+}
+.emptyState {
+  text-align: center;
+  padding: 24px;
+}
+.propertyCard {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding: 16px;
+  border-radius: 14px;
+  border: 1px solid var(--app-ui-property-border);
+  background: var(--app-ui-property-bg);
+}
+.mediaCol {
+  flex: 1 1 280px;
+  max-width: 100%;
+}
+.slider {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.sliderViewport {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--app-ui-slider-bg);
+  border: 1px solid var(--app-ui-slider-border);
+}
+.sliderImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.sliderPlaceholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  opacity: 0.65;
+}
+.sliderNav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.sliderBtn {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid var(--app-ui-field-border);
+  background: var(--app-ui-icon-btn-bg);
+  color: inherit;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+.sliderCounter {
+  font-size: 13px;
+  opacity: 0.85;
+}
+.infoCol {
+  flex: 1 1 280px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+.summaryBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.summaryBlockBottom {
+  padding-top: 10px;
+  border-top: 1px solid var(--app-ui-divider);
+}
+.summaryRow {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+}
+.summaryLabel {
+  font-weight: 700;
+  opacity: 0.75;
+  font-size: 13px;
+}
+.summaryValue {
+  text-align: right;
+  font-weight: 600;
+  word-break: break-word;
+}
+.summaryStrong {
+  font-size: 16px;
+  font-weight: 800;
+}
+.cardActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: auto;
+}
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: rgba(0, 0, 0, 0.5);
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+.detailModal {
+  width: min(960px, 100%);
+  max-height: min(90vh, 900px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  border: 1px solid var(--app-ui-modal-border);
+  background: var(--app-ui-modal-bg);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+}
+.detailHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--app-ui-modal-header-border);
+}
+.detailTitle {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+}
+.iconBtn {
+  border: 1px solid var(--app-ui-field-border);
+  background: var(--app-ui-field-bg);
+  color: inherit;
+  border-radius: 10px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+.detailBody {
+  padding: 14px 16px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.detailSectionTitle {
+  margin: 0 0 8px;
+  font-size: 14px;
+  font-weight: 800;
+  opacity: 0.95;
+}
+.detailDl {
+  display: grid;
+  grid-template-columns: minmax(120px, 38%) 1fr;
+  gap: 8px 12px;
+  margin: 0;
+  font-size: 13px;
+}
+.detailDl dt {
+  margin: 0;
+  font-weight: 700;
+  opacity: 0.65;
+}
+.detailDl dd {
+  margin: 0;
+  word-break: break-word;
+}
+.detailMultiline {
+  white-space: pre-wrap;
+}
+.detailPre {
+  margin: 0;
+  padding: 12px;
+  border-radius: 10px;
+  background: var(--app-ui-code-bg);
+  border: 1px solid var(--app-ui-code-border);
+  font-size: 12px;
+  overflow: auto;
+  max-height: 220px;
+}
+.detailFooter {
+  padding: 12px 16px 16px;
+  border-top: 1px solid var(--app-ui-modal-header-border);
+  display: flex;
+  justify-content: flex-end;
+}
+@media (max-width: 900px) {
+  .grid2,
+  .grid3 {
+    grid-template-columns: 1fr;
+  }
+  .locationRow {
+    grid-template-columns: 1fr;
+  }
+}
+</style>

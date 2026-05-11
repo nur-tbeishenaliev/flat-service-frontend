@@ -34,6 +34,32 @@
   --color-text: var(--vt-c-text-light-1);
 
   --section-gap: 160px;
+
+  /* Панели, поля и хром UI: читаемы в светлой теме ОС */
+  --app-ui-panel-border: rgba(15, 23, 42, 0.12);
+  --app-ui-panel-bg: #f1f5f9;
+  --app-ui-field-border: rgba(15, 23, 42, 0.2);
+  --app-ui-field-bg: #ffffff;
+  --app-ui-divider: rgba(15, 23, 42, 0.1);
+  --app-ui-chip-border: rgba(15, 23, 42, 0.14);
+  --app-ui-chip-bg: rgba(15, 23, 42, 0.06);
+  --app-ui-secondary-btn-bg: #e8edf4;
+  --app-ui-button-ghost-hover: rgba(15, 23, 42, 0.08);
+  --app-ui-property-border: rgba(15, 23, 42, 0.14);
+  --app-ui-property-bg: rgba(15, 23, 42, 0.035);
+  --app-ui-slider-bg: #f8fafc;
+  --app-ui-slider-border: rgba(15, 23, 42, 0.14);
+  --app-ui-icon-btn-bg: #f1f5f9;
+  --app-ui-modal-bg: rgba(255, 255, 255, 0.98);
+  --app-ui-modal-border: rgba(15, 23, 42, 0.14);
+  --app-ui-modal-header-border: rgba(15, 23, 42, 0.12);
+  --app-ui-code-bg: #f1f5f9;
+  --app-ui-code-border: rgba(15, 23, 42, 0.12);
+  --app-ui-error: #b91c1c;
+  --app-toast-bg: rgba(255, 255, 255, 0.97);
+  --app-toast-border: rgba(15, 23, 42, 0.14);
+  --app-toast-text: rgba(15, 23, 42, 0.92);
+  --app-toast-shadow: 0 10px 30px rgba(15, 23, 42, 0.12), 0 2px 10px rgba(15, 23, 42, 0.08);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -47,6 +73,54 @@
 
     --color-heading: var(--vt-c-text-dark-1);
     --color-text: var(--vt-c-text-dark-2);
+
+    --app-ui-panel-border: rgba(255, 255, 255, 0.08);
+    --app-ui-panel-bg: rgba(255, 255, 255, 0.04);
+    --app-ui-field-border: rgba(255, 255, 255, 0.14);
+    --app-ui-field-bg: rgba(255, 255, 255, 0.06);
+    --app-ui-divider: rgba(255, 255, 255, 0.08);
+    --app-ui-chip-border: rgba(255, 255, 255, 0.12);
+    --app-ui-chip-bg: rgba(0, 0, 0, 0.15);
+    --app-ui-secondary-btn-bg: rgba(255, 255, 255, 0.06);
+    --app-ui-button-ghost-hover: rgba(255, 255, 255, 0.1);
+    --app-ui-property-border: rgba(255, 255, 255, 0.1);
+    --app-ui-property-bg: rgba(0, 0, 0, 0.12);
+    --app-ui-slider-bg: rgba(255, 255, 255, 0.06);
+    --app-ui-slider-border: rgba(255, 255, 255, 0.1);
+    --app-ui-icon-btn-bg: rgba(255, 255, 255, 0.08);
+    --app-ui-modal-bg: rgba(20, 20, 24, 0.98);
+    --app-ui-modal-border: rgba(255, 255, 255, 0.12);
+    --app-ui-modal-header-border: rgba(255, 255, 255, 0.1);
+    --app-ui-code-bg: rgba(0, 0, 0, 0.35);
+    --app-ui-code-border: rgba(255, 255, 255, 0.08);
+    --app-ui-error: #ffb4b4;
+    --app-toast-bg: rgba(20, 20, 24, 0.96);
+    --app-toast-border: rgba(255, 255, 255, 0.14);
+    --app-toast-text: rgba(255, 255, 255, 0.92);
+    --app-toast-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), 0 2px 10px rgba(0, 0, 0, 0.22);
+  }
+}
+
+@media (prefers-color-scheme: light) {
+  select,
+  select.input,
+  .input select {
+    color-scheme: light;
+  }
+}
+
+@media (prefers-color-scheme: dark) {
+  select,
+  select.input,
+  .input select {
+    color-scheme: dark;
+  }
+
+  select option,
+  select.input option,
+  .input select option {
+    background-color: #0f1116;
+    color: #f3f4f6;
   }
 }
 

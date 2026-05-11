@@ -116,9 +116,9 @@ async function ensureRolesLoaded() {
   padding: 24px;
 }
 .card {
-  width: min(720px, 100%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.04);
+  width: min(1100px, 100%);
+  border: 1px solid var(--app-ui-panel-border);
+  background: var(--app-ui-panel-bg);
   border-radius: 14px;
   padding: 20px;
 }
@@ -142,19 +142,12 @@ async function ensureRolesLoaded() {
   font-weight: 700;
 }
 .input {
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--app-ui-field-border);
+  background: var(--app-ui-field-bg);
   color: inherit;
   border-radius: 12px;
   padding: 12px 14px;
   outline: none;
-}
-select.input {
-  color-scheme: dark;
-}
-select.input option {
-  background-color: #0f1116;
-  color: #f3f4f6;
 }
 .input:focus {
   border-color: rgba(56, 189, 248, 0.65);
@@ -167,7 +160,7 @@ select.input option {
   margin-top: 6px;
 }
 .button {
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--app-ui-field-border);
   background: rgba(56, 189, 248, 0.18);
   color: inherit;
   border-radius: 12px;
@@ -176,7 +169,7 @@ select.input option {
   font-weight: 700;
 }
 .button-secondary {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--app-ui-secondary-btn-bg);
 }
 .button:disabled {
   cursor: not-allowed;

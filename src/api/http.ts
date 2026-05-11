@@ -114,3 +114,7 @@ export async function httpDelete(path: string): Promise<Response> {
   return httpRequest(path, { method: 'DELETE' });
 }
 
+export async function httpGet(path: string): Promise<Response> {
+  return httpRequest(path, { method: 'GET' });
+}
+

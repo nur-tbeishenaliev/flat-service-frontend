@@ -1,10 +1,20 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { NConfigProvider, darkTheme } from 'naive-ui';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { API_ERROR_EVENT } from './api/http';
 
 const toastMessage = ref('');
 const toastVisible = ref(false);
 let hideTimer: number | undefined;
+
+const prefersDark = ref(false);
+let colorSchemeMql: MediaQueryList | null = null;
+
+function syncOsTheme() {
+  prefersDark.value = window.matchMedia('(prefers-color-scheme: dark)').matches;
+}
+
+const naiveTheme = computed(() => (prefersDark.value ? darkTheme : null));
 
 function showToast(message: string) {
   toastMessage.value = message;
@@ -23,22 +33,28 @@ function onApiError(event: Event) {
 }
 
 onMounted(() => {
+  syncOsTheme();
+  colorSchemeMql = window.matchMedia('(prefers-color-scheme: dark)');
+  colorSchemeMql.addEventListener('change', syncOsTheme);
   window.addEventListener(API_ERROR_EVENT, onApiError);
 });
 
 onBeforeUnmount(() => {
+  colorSchemeMql?.removeEventListener('change', syncOsTheme);
   window.removeEventListener(API_ERROR_EVENT, onApiError);
   if (hideTimer) window.clearTimeout(hideTimer);
 });
 </script>
 
 <template>
-  <main class="app">
-    <div v-if="toastVisible" class="toast" role="status" aria-live="polite">
-      {{ toastMessage }}
-    </div>
-    <RouterView />
-  </main>
+  <n-config-provider :theme="naiveTheme">
+    <main class="app">
+      <div v-if="toastVisible" class="toast" role="status" aria-live="polite">
+        {{ toastMessage }}
+      </div>
+      <RouterView />
+    </main>
+  </n-config-provider>
 </template>
 
 <style scoped>
@@ -51,15 +67,13 @@ onBeforeUnmount(() => {
   left: 50%;
   top: 18px;
   transform: translateX(-50%);
-  max-width: min(720px, calc(100vw - 24px));
+  max-width: min(960px, calc(100vw - 24px));
   padding: 12px 14px;
   border-radius: 12px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(20, 20, 24, 0.96);
-  color: rgba(255, 255, 255, 0.92);
-  box-shadow:
-    0 10px 30px rgba(0, 0, 0, 0.35),
-    0 2px 10px rgba(0, 0, 0, 0.22);
+  border: 1px solid var(--app-toast-border);
+  background: var(--app-toast-bg);
+  color: var(--app-toast-text);
+  box-shadow: var(--app-toast-shadow);
   z-index: 9999;
 }
 </style>

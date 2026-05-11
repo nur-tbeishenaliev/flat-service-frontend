@@ -67,9 +67,9 @@ async function onLogin() {
   padding: 24px;
 }
 .card {
-  width: min(520px, 100%);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.04);
+  width: min(720px, 100%);
+  border: 1px solid var(--app-ui-panel-border);
+  background: var(--app-ui-panel-bg);
   border-radius: 14px;
   padding: 20px;
 }
@@ -93,8 +93,8 @@ async function onLogin() {
   font-weight: 700;
 }
 .input {
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--app-ui-field-border);
+  background: var(--app-ui-field-bg);
   color: inherit;
   border-radius: 12px;
   padding: 12px 14px;
@@ -106,7 +106,7 @@ async function onLogin() {
 }
 .button {
   width: 100%;
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--app-ui-field-border);
   background: rgba(56, 189, 248, 0.18);
   color: inherit;
   border-radius: 12px;
@@ -123,7 +123,7 @@ async function onLogin() {
 }
 .error {
   margin: 12px 0 0;
-  color: #ffb4b4;
+  color: var(--app-ui-error);
 }
 .link {
   margin-top: 10px;

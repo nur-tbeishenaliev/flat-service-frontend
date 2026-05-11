@@ -5,6 +5,7 @@ const HomeView = () => import('../views/HomeView.vue');
 const LoginView = () => import('../views/LoginView.vue');
 const UsersSearchView = () => import('../views/UsersSearchView.vue');
 const RegisterUserView = () => import('../views/RegisterUserView.vue');
+const FlatCardsSearchView = () => import('../views/FlatCardsSearchView.vue');
 
 const router = createRouter({
   history: createWebHistory(),
@@ -31,6 +32,12 @@ const router = createRouter({
       path: '/users',
       name: 'users',
       component: UsersSearchView,
+      meta: { public: false },
+    },
+    {
+      path: '/cards',
+      name: 'cards',
+      component: FlatCardsSearchView,
       meta: { public: false },
     },
   ],

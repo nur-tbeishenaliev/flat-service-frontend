@@ -28,6 +28,7 @@ import router from '../router';
 
       <div class="actions">
         <button class="button" type="button" @click="router.push({ name: 'users' })">Пользователи</button>
+        <button class="button" type="button" @click="router.push({ name: 'cards' })">Объявления</button>
       </div>
     </div>
   </section>
@@ -35,9 +36,9 @@ import router from '../router';
 
 <style scoped>
 .page {
-  max-width: 720px;
+  max-width: var(--app-content-max, min(1680px, calc(100vw - 48px)));
   margin: 0 auto;
-  padding: 24px;
+  padding: 24px 0;
 }
 .header {
   display: flex;
@@ -52,8 +53,8 @@ import router from '../router';
   margin: 0;
 }
 .card {
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--app-ui-panel-border);
+  background: var(--app-ui-panel-bg);
   border-radius: 12px;
   padding: 16px;
 }
@@ -68,15 +69,15 @@ import router from '../router';
   flex-wrap: wrap;
 }
 .button {
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--app-ui-field-border);
+  background: var(--app-ui-secondary-btn-bg);
   color: inherit;
   border-radius: 10px;
   padding: 10px 12px;
   cursor: pointer;
 }
 .button:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--app-ui-button-ghost-hover);
 }
 .button-secondary {
   opacity: 0.9;

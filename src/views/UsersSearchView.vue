@@ -345,9 +345,9 @@ onMounted(() => {
 
 <style scoped>
 .page {
-  max-width: 1100px;
+  max-width: var(--app-content-max, min(1680px, calc(100vw - 48px)));
   margin: 0 auto;
-  padding: 24px;
+  padding: 24px 0;
 }
 .header {
   display: flex;
@@ -387,28 +387,20 @@ onMounted(() => {
   font-weight: 700;
 }
 .input {
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--app-ui-field-border);
+  background: var(--app-ui-field-bg);
   color: inherit;
   border-radius: 12px;
   padding: 10px 12px;
   outline: none;
-}
-.input select,
-select.input {
-  color-scheme: dark;
-}
-select.input option {
-  background-color: #0f1116;
-  color: #f3f4f6;
 }
 .input:focus {
   border-color: rgba(56, 189, 248, 0.65);
   box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.12);
 }
 .card {
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--app-ui-panel-border);
+  background: var(--app-ui-panel-bg);
   border-radius: 12px;
   padding: 12px;
 }
@@ -437,7 +429,7 @@ select.input option {
 th,
 td {
   padding: 10px 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--app-ui-divider);
   text-align: left;
 }
 th {
@@ -453,7 +445,7 @@ th {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
 }
 .button {
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  border: 1px solid var(--app-ui-field-border);
   background: rgba(56, 189, 248, 0.18);
   color: inherit;
   border-radius: 10px;
@@ -470,10 +462,10 @@ th {
   cursor: not-allowed;
 }
 .button-secondary {
-  background: rgba(255, 255, 255, 0.06);
+  background: var(--app-ui-secondary-btn-bg);
 }
 .button-secondary:hover:enabled {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--app-ui-button-ghost-hover);
 }
 .actionsCell {
   display: flex;
@@ -499,10 +491,10 @@ th {
   z-index: 9998;
 }
 .drawer {
-  width: min(640px, 100%);
+  width: min(920px, 100%);
   border-radius: 16px;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(20, 20, 24, 0.96);
+  border: 1px solid var(--app-ui-modal-border);
+  background: var(--app-ui-modal-bg);
   box-shadow: 0 14px 50px rgba(0, 0, 0, 0.5);
 }
 .drawerHeader {
@@ -511,7 +503,7 @@ th {
   justify-content: space-between;
   gap: 12px;
   padding: 14px 14px 10px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid var(--app-ui-divider);
 }
 .drawerTitle {
   margin: 0;
@@ -519,8 +511,8 @@ th {
   font-weight: 800;
 }
 .iconBtn {
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--app-ui-field-border);
+  background: var(--app-ui-field-bg);
   color: inherit;
   border-radius: 10px;
   padding: 8px 10px;
@@ -547,7 +539,7 @@ th {
   justify-content: flex-end;
   gap: 10px;
   padding: 12px 14px 14px;
-  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  border-top: 1px solid var(--app-ui-modal-header-border);
 }
 
 @media (max-width: 900px) {
