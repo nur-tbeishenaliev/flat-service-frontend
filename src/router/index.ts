@@ -6,6 +6,8 @@ const LoginView = () => import('../views/LoginView.vue');
 const UsersSearchView = () => import('../views/UsersSearchView.vue');
 const RegisterUserView = () => import('../views/RegisterUserView.vue');
 const FlatCardsSearchView = () => import('../views/FlatCardsSearchView.vue');
+const CardCreateView = () => import('../views/CardCreateView.vue');
+const CardEditView = () => import('../views/CardEditView.vue');
 
 const router = createRouter({
   history: createWebHistory(),
@@ -38,6 +40,18 @@ const router = createRouter({
       path: '/cards',
       name: 'cards',
       component: FlatCardsSearchView,
+      meta: { public: false },
+    },
+    {
+      path: '/cards/new',
+      name: 'card-create',
+      component: CardCreateView,
+      meta: { public: false },
+    },
+    {
+      path: '/cards/:id/edit',
+      name: 'card-edit',
+      component: CardEditView,
       meta: { public: false },
     },
   ],

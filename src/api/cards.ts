@@ -30,6 +30,11 @@ export type CardSearchRequest = {
   size: number;
 };
 
+export type CardImageItem = {
+  id: number;
+  fileName: string;
+};
+
 export type CardListItem = {
   id: number;
   description: string | null;
@@ -44,7 +49,7 @@ export type CardListItem = {
   status: string | null;
   createdAt?: string;
   updatedAt?: string;
-  images?: { id: number; fileName: string }[];
+  images?: CardImageItem[];
   ownerInfo?: unknown;
   createdBy?: unknown;
   dictionaryValues?: Record<string, unknown>;
@@ -63,5 +68,5 @@ export type CardSearchPageResponse = {
 };
 
 export async function searchCards(body: CardSearchRequest): Promise<Response> {
-  return postJson('/card/search', body);
+  return postJson('/cards/search', body);
 }

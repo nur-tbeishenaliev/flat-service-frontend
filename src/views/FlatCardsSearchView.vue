@@ -3,6 +3,14 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import router from '../router';
 import { searchCards, type CardListItem, type CardSearchDictionaryValues, type CardSearchPageResponse } from '../api/cards';
 import { getRegionDictionary, getSeriesDictionary, getStateDictionary, type DictionaryTreeNode } from '../api/dictionary';
+import DeleteCard from '../components/DeleteCard.vue';
+import { cardListItemToRequestDto, saveCardEditDraft, saveCardEditImages } from '../utils/cardMappers';
+import {
+  ObjectStatusLabels,
+  OfferTypeLabels,
+  type ObjectStatus,
+  type OfferType,
+} from '../types/card.types';
 
 const CURRENCY_OPTIONS = [
   { value: 'SOM' as const, label: 'сом' },
@@ -248,16 +256,20 @@ function prevSlide(row: CardListItem) {
  * `VITE_CARD_IMAGE_URL_TEMPLATE=/flat-service/.../images/{id}`
  * (поддерживаются плейсхолдеры `{id}` и `{fileName}`).
  */
-function cardImageSrc(row: CardListItem): string | null {
-  const imgs = row.images;
-  if (!imgs?.length) return null;
-  const idx = getSlideIndex(row.id);
-  const img = imgs[idx] ?? imgs[0];
+function imageUrlByFileId(img: { id: number; fileName: string }): string {
   const tpl = import.meta.env.VITE_CARD_IMAGE_URL_TEMPLATE as string | undefined;
   if (tpl?.trim()) {
     return tpl.replaceAll('{id}', String(img.id)).replaceAll('{fileName}', encodeURIComponent(img.fileName));
   }
   return `/flat-service/files/${img.id}`;
+}
+
+function cardImageSrc(row: CardListItem, slideIndex?: number): string | null {
+  const imgs = row.images;
+  if (!imgs?.length) return null;
+  const idx = slideIndex ?? getSlideIndex(row.id);
+  const img = imgs[idx] ?? imgs[0];
+  return imageUrlByFileId(img);
 }
 
 function currencyLabel(code: string | null | undefined): string {
@@ -273,33 +285,144 @@ function formatCost(row: CardListItem): string {
 }
 
 const detailCard = ref<CardListItem | null>(null);
+const detailSlideIndex = ref(0);
+const detailImageLoadFailed = ref(false);
+
+const DICTIONARY_KEY_LABELS: Record<string, string> = {
+  REGION: 'Регион',
+  DISTRICT: 'Район',
+  STATE: 'Состояние',
+  SERIES: 'Серия',
+};
+
+function offerTypeLabel(code: string | null | undefined): string {
+  if (code === 'SALE' || code === 'RENT') return OfferTypeLabels[code as OfferType];
+  return code ?? '—';
+}
+
+function statusLabel(code: string | null | undefined): string {
+  if (code === 'ACTIVE' || code === 'COMPLETED' || code === 'CANCELED' || code === 'IN_ARCHIVE') {
+    return ObjectStatusLabels[code as ObjectStatus];
+  }
+  return code ?? '—';
+}
+
+function dictionaryEntries(dv: Record<string, unknown> | undefined): { label: string; value: string }[] {
+  if (!dv) return [];
+  const out: { label: string; value: string }[] = [];
+
+  for (const [key, val] of Object.entries(dv)) {
+    const names: string[] = [];
+    if (Array.isArray(val)) {
+      for (const item of val) {
+        if (item && typeof item === 'object' && 'name' in item) {
+          names.push(String((item as { name: unknown }).name));
+        }
+      }
+    } else if (val && typeof val === 'object' && 'name' in val) {
+      names.push(String((val as { name: unknown }).name));
+    }
+    if (names.length > 0) {
+      out.push({ label: DICTIONARY_KEY_LABELS[key] ?? key, value: names.join(', ') });
+    }
+  }
+
+  return out;
+}
+
+type OwnerDisplay = {
+  firstName: string;
+  lastName: string;
+  phoneNumber: string;
+  email: string;
+  other: string;
+};
+
+function parseOwnerInfo(raw: unknown): OwnerDisplay | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const contact =
+    o.contactInfo && typeof o.contactInfo === 'object' ? (o.contactInfo as Record<string, unknown>) : o;
+
+  return {
+    firstName: typeof o.firstName === 'string' ? o.firstName : '',
+    lastName: typeof o.lastName === 'string' ? o.lastName : '',
+    phoneNumber:
+      typeof contact.phoneNumber === 'string'
+        ? contact.phoneNumber
+        : typeof o.phoneNumber === 'string'
+          ? o.phoneNumber
+          : '',
+    email: typeof contact.email === 'string' ? contact.email : typeof o.email === 'string' ? o.email : '',
+    other: typeof contact.other === 'string' ? contact.other : '',
+  };
+}
+
+type CreatedByDisplay = {
+  id: number | null;
+  username: string;
+  fullName: string;
+};
+
+function parseCreatedBy(raw: unknown): CreatedByDisplay | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const u = raw as Record<string, unknown>;
+  const firstName = typeof u.firstName === 'string' ? u.firstName : '';
+  const lastName = typeof u.lastName === 'string' ? u.lastName : '';
+  return {
+    id: typeof u.id === 'number' ? u.id : null,
+    username: typeof u.username === 'string' ? u.username : '',
+    fullName: [firstName, lastName].filter(Boolean).join(' '),
+  };
+}
+
+const detailOwner = computed(() => (detailCard.value ? parseOwnerInfo(detailCard.value.ownerInfo) : null));
+const detailCreatedBy = computed(() => (detailCard.value ? parseCreatedBy(detailCard.value.createdBy) : null));
+const detailDictionaryRows = computed(() =>
+  detailCard.value ? dictionaryEntries(detailCard.value.dictionaryValues as Record<string, unknown> | undefined) : [],
+);
 
 function openDetails(row: CardListItem) {
   detailCard.value = row;
+  detailSlideIndex.value = 0;
+  detailImageLoadFailed.value = false;
 }
 
 function closeDetails() {
   detailCard.value = null;
 }
 
-function formatJson(value: unknown): string {
-  try {
-    return JSON.stringify(value, null, 2);
-  } catch {
-    return String(value);
-  }
+function prevDetailSlide() {
+  const n = detailCard.value?.images?.length ?? 0;
+  if (n <= 1) return;
+  detailImageLoadFailed.value = false;
+  detailSlideIndex.value = (detailSlideIndex.value - 1 + n) % n;
+}
+
+function nextDetailSlide() {
+  const n = detailCard.value?.images?.length ?? 0;
+  if (n <= 1) return;
+  detailImageLoadFailed.value = false;
+  detailSlideIndex.value = (detailSlideIndex.value + 1) % n;
+}
+
+function detailImageSrc(): string | null {
+  if (!detailCard.value) return null;
+  return cardImageSrc(detailCard.value, detailSlideIndex.value);
 }
 
 function onAddCard() {
-  /* API позже */
+  router.push({ name: 'card-create' });
 }
 
-function onEditCard(_row: CardListItem) {
-  /* API позже */
+function onEditCard(row: CardListItem) {
+  saveCardEditDraft(row.id, cardListItemToRequestDto(row));
+  saveCardEditImages(row.id, row.images ?? []);
+  router.push({ name: 'card-edit', params: { id: String(row.id) } });
 }
 
-function onDeleteCard(_row: CardListItem) {
-  /* API позже */
+function onCardDeleted() {
+  void fetchPage(page.value);
 }
 
 onMounted(async () => {
@@ -456,7 +579,7 @@ onMounted(async () => {
         </div>
         <div class="resultsToolbar">
           <span class="muted">Всего: {{ result?.totalElements ?? 0 }}</span>
-          <button class="button" type="button" title="Маршрут API будет добавлен позже" @click="onAddCard">Добавить</button>
+          <button class="button" type="button" @click="onAddCard">Добавить</button>
         </div>
       </div>
 
@@ -513,22 +636,8 @@ onMounted(async () => {
 
           <div class="cardActions">
             <button class="button" type="button" @click="openDetails(row)">Детально</button>
-            <button
-              class="button button-secondary"
-              type="button"
-              title="Маршрут API будет добавлен позже"
-              @click="onEditCard(row)"
-            >
-              Изменить
-            </button>
-            <button
-              class="button button-danger"
-              type="button"
-              title="Маршрут API будет добавлен позже"
-              @click="onDeleteCard(row)"
-            >
-              Удалить
-            </button>
+            <button class="button button-secondary" type="button" @click="onEditCard(row)">Изменить</button>
+            <DeleteCard :card-id="row.id" class="deleteBtn" @deleted="onCardDeleted" />
           </div>
         </div>
       </article>
@@ -540,20 +649,43 @@ onMounted(async () => {
           <h2 class="detailTitle">Объявление #{{ detailCard.id }}</h2>
           <button type="button" class="iconBtn" aria-label="Закрыть" @click="closeDetails">✕</button>
         </header>
+
+        <div class="detailCarousel">
+          <div class="detailCarouselViewport">
+            <div
+              v-if="!detailCard.images?.length || detailImageLoadFailed"
+              class="detailCarouselPlaceholder"
+            >
+              Нет фото
+            </div>
+            <img
+              v-else
+              :key="`detail-${detailCard.id}-${detailSlideIndex}`"
+              class="detailCarouselImg"
+              :src="detailImageSrc()!"
+              :alt="detailCard.images![detailSlideIndex]?.fileName || 'Фото'"
+              @error="detailImageLoadFailed = true"
+            />
+          </div>
+          <div v-if="(detailCard.images?.length ?? 0) > 1" class="detailCarouselNav">
+            <button type="button" class="sliderBtn" aria-label="Предыдущее фото" @click="prevDetailSlide">‹</button>
+            <span class="sliderCounter">{{ detailSlideIndex + 1 }} / {{ detailCard.images?.length }}</span>
+            <button type="button" class="sliderBtn" aria-label="Следующее фото" @click="nextDetailSlide">›</button>
+          </div>
+        </div>
+
         <div class="detailBody">
           <section class="detailSection">
             <h3 class="detailSectionTitle">Основное</h3>
             <dl class="detailDl">
-              <dt>ID</dt>
-              <dd>{{ detailCard.id }}</dd>
               <dt>Описание</dt>
               <dd class="detailMultiline">{{ detailCard.description ?? '—' }}</dd>
               <dt>Цена</dt>
-              <dd>{{ formatCost(detailCard) }}</dd>
-              <dt>Тип валюты (код)</dt>
-              <dd>{{ detailCard.currencyType ?? '—' }}</dd>
+              <dd class="detailStrong">{{ formatCost(detailCard) }}</dd>
+              <dt>Валюта</dt>
+              <dd>{{ currencyLabel(detailCard.currencyType) }}</dd>
               <dt>Тип предложения</dt>
-              <dd>{{ detailCard.offerType ?? '—' }}</dd>
+              <dd>{{ offerTypeLabel(detailCard.offerType) }}</dd>
               <dt>Этаж</dt>
               <dd>{{ detailCard.floor ?? '—' }}</dd>
               <dt>Площадь</dt>
@@ -565,7 +697,7 @@ onMounted(async () => {
               <dt>Адрес</dt>
               <dd>{{ detailCard.address ?? '—' }}</dd>
               <dt>Статус</dt>
-              <dd>{{ detailCard.status ?? '—' }}</dd>
+              <dd>{{ statusLabel(detailCard.status) }}</dd>
               <dt>Создано</dt>
               <dd>{{ detailCard.createdAt ?? '—' }}</dd>
               <dt>Обновлено</dt>
@@ -573,26 +705,45 @@ onMounted(async () => {
             </dl>
           </section>
 
-          <section class="detailSection">
-            <h3 class="detailSectionTitle">Изображения</h3>
-            <pre class="detailPre">{{ formatJson(detailCard.images ?? []) }}</pre>
+          <section v-if="detailDictionaryRows.length" class="detailSection">
+            <h3 class="detailSectionTitle">Локация и характеристики</h3>
+            <dl class="detailDl">
+              <template v-for="row in detailDictionaryRows" :key="row.label">
+                <dt>{{ row.label }}</dt>
+                <dd>{{ row.value }}</dd>
+              </template>
+            </dl>
           </section>
 
-          <section class="detailSection">
+          <section v-if="detailOwner" class="detailSection">
             <h3 class="detailSectionTitle">Владелец</h3>
-            <pre class="detailPre">{{ formatJson(detailCard.ownerInfo ?? null) }}</pre>
+            <dl class="detailDl">
+              <dt>Имя</dt>
+              <dd>{{ detailOwner.firstName || '—' }}</dd>
+              <dt>Фамилия</dt>
+              <dd>{{ detailOwner.lastName || '—' }}</dd>
+              <dt>Телефон</dt>
+              <dd>{{ detailOwner.phoneNumber || '—' }}</dd>
+              <dt>Email</dt>
+              <dd>{{ detailOwner.email || '—' }}</dd>
+              <dt>Другое</dt>
+              <dd>{{ detailOwner.other || '—' }}</dd>
+            </dl>
           </section>
 
-          <section class="detailSection">
+          <section v-if="detailCreatedBy" class="detailSection">
             <h3 class="detailSectionTitle">Создал</h3>
-            <pre class="detailPre">{{ formatJson(detailCard.createdBy ?? null) }}</pre>
-          </section>
-
-          <section class="detailSection">
-            <h3 class="detailSectionTitle">Словари (dictionaryValues)</h3>
-            <pre class="detailPre">{{ formatJson(detailCard.dictionaryValues ?? null) }}</pre>
+            <dl class="detailDl">
+              <dt v-if="detailCreatedBy.id">ID</dt>
+              <dd v-if="detailCreatedBy.id">{{ detailCreatedBy.id }}</dd>
+              <dt>Логин</dt>
+              <dd>{{ detailCreatedBy.username || '—' }}</dd>
+              <dt v-if="detailCreatedBy.fullName">ФИО</dt>
+              <dd v-if="detailCreatedBy.fullName">{{ detailCreatedBy.fullName }}</dd>
+            </dl>
           </section>
         </div>
+
         <footer class="detailFooter">
           <button class="button button-secondary" type="button" @click="closeDetails">Закрыть</button>
         </footer>
@@ -892,6 +1043,18 @@ onMounted(async () => {
   flex-wrap: wrap;
   gap: 10px;
   margin-top: auto;
+  align-items: center;
+}
+.cardActions :deep(.deleteBtn) {
+  border: 1px solid var(--app-ui-field-border);
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(239, 68, 68, 0.45);
+  border-radius: 10px;
+  padding: 10px 16px;
+  font-weight: 700;
+}
+.cardActions :deep(.deleteBtn:hover:enabled) {
+  background: rgba(239, 68, 68, 0.28);
 }
 
 .overlay {
@@ -934,12 +1097,50 @@ onMounted(async () => {
   padding: 8px 12px;
   cursor: pointer;
 }
+.detailCarousel {
+  flex-shrink: 0;
+  padding: 0 16px 12px;
+  border-bottom: 1px solid var(--app-ui-modal-header-border);
+}
+.detailCarouselViewport {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  max-height: 360px;
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--app-ui-slider-bg);
+  border: 1px solid var(--app-ui-slider-border);
+}
+.detailCarouselImg {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.detailCarouselPlaceholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  opacity: 0.65;
+}
+.detailCarouselNav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin-top: 10px;
+}
 .detailBody {
   padding: 14px 16px;
   overflow: auto;
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+.detailStrong {
+  font-weight: 800;
 }
 .detailSectionTitle {
   margin: 0 0 8px;
@@ -965,16 +1166,6 @@ onMounted(async () => {
 }
 .detailMultiline {
   white-space: pre-wrap;
-}
-.detailPre {
-  margin: 0;
-  padding: 12px;
-  border-radius: 10px;
-  background: var(--app-ui-code-bg);
-  border: 1px solid var(--app-ui-code-border);
-  font-size: 12px;
-  overflow: auto;
-  max-height: 220px;
 }
 .detailFooter {
   padding: 12px 16px 16px;
