@@ -5,6 +5,7 @@ import type { CardImageItem } from '../api/cards';
 import { saveCardEditImages } from '../utils/cardMappers';
 import { cardImageUrl } from '../utils/cardImageUrl';
 import ConfirmDialog from './ConfirmDialog.vue';
+import ImageLightbox from './ImageLightbox.vue';
 
 const MAX_IMAGES = 10;
 
@@ -23,6 +24,16 @@ const imageToDelete = ref<CardImageItem | null>(null);
 const deleteConfirmMessage = computed(() =>
   imageToDelete.value ? `Удалить фото «${imageToDelete.value.fileName}»?` : '',
 );
+
+const lightboxOpen = ref(false);
+const lightboxIndex = ref(0);
+
+function openLightbox(index: number) {
+  const img = images.value[index];
+  if (!img || loadFailed.value[img.id]) return;
+  lightboxIndex.value = index;
+  lightboxOpen.value = true;
+}
 
 const canAddMore = computed(() => images.value.length < MAX_IMAGES && !busy.value);
 
@@ -104,8 +115,17 @@ async function confirmDeleteImage() {
     <p v-if="busy" class="hint muted">Загрузка…</p>
 
     <div v-if="images.length" class="imageGrid">
-      <div v-for="img in images" :key="img.id" class="imageTile">
-        <div class="imageViewport">
+      <div v-for="(img, idx) in images" :key="img.id" class="imageTile">
+        <div
+          class="imageViewport"
+          :class="{ imageViewportZoom: !loadFailed[img.id] }"
+          role="button"
+          :tabindex="loadFailed[img.id] ? undefined : 0"
+          title="Открыть фото"
+          @click="openLightbox(idx)"
+          @keydown.enter.prevent="openLightbox(idx)"
+          @keydown.space.prevent="openLightbox(idx)"
+        >
           <div v-if="loadFailed[img.id]" class="imagePlaceholder">Ошибка</div>
           <img
             v-else
@@ -121,7 +141,7 @@ async function confirmDeleteImage() {
             :disabled="busy"
             aria-label="Удалить фото"
             title="Удалить"
-            @click="requestDeleteImage(img)"
+            @click.stop="requestDeleteImage(img)"
           >
             ✕
           </button>
@@ -149,6 +169,8 @@ async function confirmDeleteImage() {
       @confirm="confirmDeleteImage"
       @cancel="cancelDeleteImage"
     />
+
+    <ImageLightbox v-model:open="lightboxOpen" :images="images" :initial-index="lightboxIndex" title="Фото объявления" />
   </fieldset>
 </template>
 
@@ -193,6 +215,13 @@ async function confirmDeleteImage() {
   overflow: hidden;
   border: 1px solid var(--app-ui-divider, rgba(255, 255, 255, 0.08));
   background: var(--app-ui-slider-bg, rgba(0, 0, 0, 0.2));
+}
+.imageViewportZoom {
+  cursor: zoom-in;
+}
+.imageViewportZoom:focus-visible {
+  outline: 2px solid rgba(56, 189, 248, 0.65);
+  outline-offset: 2px;
 }
 .imageImg {
   width: 100%;

@@ -4,6 +4,7 @@ import { useForm } from 'vee-validate';
 import * as yup from 'yup';
 import { createCard } from '../api/cardApi';
 import CardDictionaryFields from './CardDictionaryFields.vue';
+import ImageLightbox, { type LightboxImage } from './ImageLightbox.vue';
 import type { CardRequestDto, CurrencyType, OfferType, ObjectStatus } from '../types/card.types';
 import { CurrencyTypeLabels, OfferTypeLabels, ObjectStatusLabels } from '../types/card.types';
 
@@ -106,6 +107,22 @@ function onDictionaryUpdate(dictionaryValues: CardRequestDto['dictionaryValues']
 const selectedImages = ref<File[]>([]);
 const previewUrls = ref<string[]>([]);
 const imagesLimitHint = ref('');
+const lightboxOpen = ref(false);
+const lightboxIndex = ref(0);
+
+const lightboxImages = computed<LightboxImage[]>(() =>
+  selectedImages.value.map((file, index) => ({
+    id: index,
+    fileName: file.name,
+    src: previewUrls.value[index],
+  })),
+);
+
+function openPreviewLightbox(index: number) {
+  if (!previewUrls.value[index]) return;
+  lightboxIndex.value = index;
+  lightboxOpen.value = true;
+}
 
 function clearPreviews() {
   for (const url of previewUrls.value) URL.revokeObjectURL(url);
@@ -278,11 +295,28 @@ const submit = handleSubmit(async (dto) => {
 
       <div v-if="previewUrls.length" class="previewGrid">
         <div v-for="(url, idx) in previewUrls" :key="idx" class="previewItem">
-          <img class="preview" :src="url" :alt="selectedImages[idx]?.name || 'preview'" />
-          <button type="button" class="removeBtn" aria-label="Удалить фото" @click="removeImage(idx)">✕</button>
+          <div
+            class="previewViewport"
+            role="button"
+            tabindex="0"
+            title="Открыть фото"
+            @click="openPreviewLightbox(idx)"
+            @keydown.enter.prevent="openPreviewLightbox(idx)"
+            @keydown.space.prevent="openPreviewLightbox(idx)"
+          >
+            <img class="preview" :src="url" :alt="selectedImages[idx]?.name || 'preview'" />
+          </div>
+          <button type="button" class="removeBtn" aria-label="Удалить фото" @click.stop="removeImage(idx)">✕</button>
         </div>
       </div>
     </fieldset>
+
+    <ImageLightbox
+      v-model:open="lightboxOpen"
+      :images="lightboxImages"
+      :initial-index="lightboxIndex"
+      title="Фото объявления"
+    />
 
     <div class="actions">
       <button class="btn primary" type="submit" :disabled="isSubmitting">Создать</button>
@@ -375,6 +409,15 @@ const submit = handleSubmit(async (dto) => {
 }
 .previewItem {
   position: relative;
+}
+.previewViewport {
+  cursor: zoom-in;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.previewViewport:focus-visible {
+  outline: 2px solid rgba(56, 189, 248, 0.65);
+  outline-offset: 2px;
 }
 .preview {
   width: 100%;

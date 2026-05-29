@@ -4,6 +4,9 @@ import router from '../router';
 import { searchCards, type CardListItem, type CardSearchDictionaryValues, type CardSearchPageResponse } from '../api/cards';
 import { getRegionDictionary, getSeriesDictionary, getStateDictionary, type DictionaryTreeNode } from '../api/dictionary';
 import DeleteCard from '../components/DeleteCard.vue';
+import ImageLightbox from '../components/ImageLightbox.vue';
+import type { CardImageItem } from '../api/cards';
+import { cardImageUrl } from '../utils/cardImageUrl';
 import { cardListItemToRequestDto, saveCardEditDraft, saveCardEditImages } from '../utils/cardMappers';
 import {
   ObjectStatusLabels,
@@ -251,25 +254,33 @@ function prevSlide(row: CardListItem) {
   setSlideIndex(row.id, (getSlideIndex(row.id) - 1 + n) % n);
 }
 
-/**
- * URL превью фото. Когда дадите роут на бэке, задайте в `.env`:
- * `VITE_CARD_IMAGE_URL_TEMPLATE=/flat-service/.../images/{id}`
- * (поддерживаются плейсхолдеры `{id}` и `{fileName}`).
- */
-function imageUrlByFileId(img: { id: number; fileName: string }): string {
-  const tpl = import.meta.env.VITE_CARD_IMAGE_URL_TEMPLATE as string | undefined;
-  if (tpl?.trim()) {
-    return tpl.replaceAll('{id}', String(img.id)).replaceAll('{fileName}', encodeURIComponent(img.fileName));
-  }
-  return `/flat-service/files/${img.id}`;
-}
-
 function cardImageSrc(row: CardListItem, slideIndex?: number): string | null {
   const imgs = row.images;
   if (!imgs?.length) return null;
   const idx = slideIndex ?? getSlideIndex(row.id);
   const img = imgs[idx] ?? imgs[0];
-  return imageUrlByFileId(img);
+  return cardImageUrl(img);
+}
+
+const lightboxOpen = ref(false);
+const lightboxImages = ref<CardImageItem[]>([]);
+const lightboxIndex = ref(0);
+
+function openImageLightbox(images: CardImageItem[], index: number) {
+  if (!images.length) return;
+  lightboxImages.value = images;
+  lightboxIndex.value = index;
+  lightboxOpen.value = true;
+}
+
+function openListImageLightbox(row: CardListItem) {
+  if (!row.images?.length || imageLoadFailed[row.id]) return;
+  openImageLightbox(row.images, getSlideIndex(row.id));
+}
+
+function openDetailImageLightbox() {
+  if (!detailCard.value?.images?.length || detailImageLoadFailed.value) return;
+  openImageLightbox(detailCard.value.images, detailSlideIndex.value);
 }
 
 function currencyLabel(code: string | null | undefined): string {
@@ -588,7 +599,16 @@ onMounted(async () => {
       <article v-for="row in rows" :key="row.id" class="propertyCard">
         <div class="mediaCol">
           <div class="slider">
-            <div class="sliderViewport">
+            <div
+              class="sliderViewport"
+              :class="{ sliderViewportZoom: row.images?.length && !imageLoadFailed[row.id] }"
+              role="button"
+              :tabindex="row.images?.length && !imageLoadFailed[row.id] ? 0 : undefined"
+              :title="row.images?.length && !imageLoadFailed[row.id] ? 'Открыть фото' : undefined"
+              @click="openListImageLightbox(row)"
+              @keydown.enter.prevent="openListImageLightbox(row)"
+              @keydown.space.prevent="openListImageLightbox(row)"
+            >
               <div v-if="!row.images?.length || imageLoadFailed[row.id]" class="sliderPlaceholder">Нет фото</div>
               <img
                 v-else
@@ -600,10 +620,14 @@ onMounted(async () => {
                 @error="imageLoadFailed[row.id] = true"
               />
             </div>
-            <div v-if="(row.images?.length ?? 0) > 1" class="sliderNav">
-              <button type="button" class="sliderBtn" aria-label="Предыдущее фото" @click="prevSlide(row)">‹</button>
+            <div v-if="(row.images?.length ?? 0) > 1" class="sliderNav" @click.stop>
+              <button type="button" class="sliderBtn sliderBtnCompact" aria-label="Предыдущее фото" @click="prevSlide(row)">
+                ‹
+              </button>
               <span class="sliderCounter">{{ getSlideIndex(row.id) + 1 }} / {{ row.images?.length }}</span>
-              <button type="button" class="sliderBtn" aria-label="Следующее фото" @click="nextSlide(row)">›</button>
+              <button type="button" class="sliderBtn sliderBtnCompact" aria-label="Следующее фото" @click="nextSlide(row)">
+                ›
+              </button>
             </div>
           </div>
         </div>
@@ -650,31 +674,45 @@ onMounted(async () => {
           <button type="button" class="iconBtn" aria-label="Закрыть" @click="closeDetails">✕</button>
         </header>
 
-        <div class="detailCarousel">
-          <div class="detailCarouselViewport">
+        <div class="detailContent">
+          <div class="detailCarousel">
             <div
-              v-if="!detailCard.images?.length || detailImageLoadFailed"
-              class="detailCarouselPlaceholder"
+              class="detailCarouselViewport"
+              :class="{ detailCarouselViewportZoom: detailCard.images?.length && !detailImageLoadFailed }"
+              role="button"
+              :tabindex="detailCard.images?.length && !detailImageLoadFailed ? 0 : undefined"
+              title="Открыть фото"
+              @click="openDetailImageLightbox"
+              @keydown.enter.prevent="openDetailImageLightbox"
+              @keydown.space.prevent="openDetailImageLightbox"
             >
-              Нет фото
+              <div
+                v-if="!detailCard.images?.length || detailImageLoadFailed"
+                class="detailCarouselPlaceholder"
+              >
+                Нет фото
+              </div>
+              <img
+                v-else
+                :key="`detail-${detailCard.id}-${detailSlideIndex}`"
+                class="detailCarouselImg"
+                :src="detailImageSrc()!"
+                :alt="detailCard.images![detailSlideIndex]?.fileName || 'Фото'"
+                @error="detailImageLoadFailed = true"
+              />
             </div>
-            <img
-              v-else
-              :key="`detail-${detailCard.id}-${detailSlideIndex}`"
-              class="detailCarouselImg"
-              :src="detailImageSrc()!"
-              :alt="detailCard.images![detailSlideIndex]?.fileName || 'Фото'"
-              @error="detailImageLoadFailed = true"
-            />
+            <div v-if="(detailCard.images?.length ?? 0) > 1" class="detailCarouselNav" @click.stop>
+              <button type="button" class="sliderBtn sliderBtnCompact" aria-label="Предыдущее фото" @click="prevDetailSlide">
+                ‹
+              </button>
+              <span class="sliderCounter">{{ detailSlideIndex + 1 }} / {{ detailCard.images?.length }}</span>
+              <button type="button" class="sliderBtn sliderBtnCompact" aria-label="Следующее фото" @click="nextDetailSlide">
+                ›
+              </button>
+            </div>
           </div>
-          <div v-if="(detailCard.images?.length ?? 0) > 1" class="detailCarouselNav">
-            <button type="button" class="sliderBtn" aria-label="Предыдущее фото" @click="prevDetailSlide">‹</button>
-            <span class="sliderCounter">{{ detailSlideIndex + 1 }} / {{ detailCard.images?.length }}</span>
-            <button type="button" class="sliderBtn" aria-label="Следующее фото" @click="nextDetailSlide">›</button>
-          </div>
-        </div>
 
-        <div class="detailBody">
+          <div class="detailBody">
           <section class="detailSection">
             <h3 class="detailSectionTitle">Основное</h3>
             <dl class="detailDl">
@@ -742,6 +780,7 @@ onMounted(async () => {
               <dd v-if="detailCreatedBy.fullName">{{ detailCreatedBy.fullName }}</dd>
             </dl>
           </section>
+          </div>
         </div>
 
         <footer class="detailFooter">
@@ -749,6 +788,8 @@ onMounted(async () => {
         </footer>
       </div>
     </div>
+
+    <ImageLightbox v-model:open="lightboxOpen" :images="lightboxImages" :initial-index="lightboxIndex" />
     </section>
 </template>
 
@@ -943,29 +984,39 @@ onMounted(async () => {
 }
 .propertyCard {
   display: flex;
-  flex-wrap: wrap;
-  gap: 18px;
-  padding: 16px;
-  border-radius: 14px;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
   border: 1px solid var(--app-ui-property-border);
   background: var(--app-ui-property-bg);
 }
 .mediaCol {
-  flex: 1 1 280px;
-  max-width: 100%;
+  flex: 0 0 132px;
+  width: 132px;
+  max-width: 132px;
 }
 .slider {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
 }
 .sliderViewport {
   position: relative;
-  aspect-ratio: 4 / 3;
-  border-radius: 12px;
+  width: 100%;
+  height: 96px;
+  border-radius: 8px;
   overflow: hidden;
   background: var(--app-ui-slider-bg);
   border: 1px solid var(--app-ui-slider-border);
+}
+.sliderViewportZoom {
+  cursor: zoom-in;
+}
+.sliderViewportZoom:focus-visible {
+  outline: 2px solid rgba(56, 189, 248, 0.65);
+  outline-offset: 2px;
 }
 .sliderImg {
   width: 100%;
@@ -978,6 +1029,7 @@ onMounted(async () => {
   inset: 0;
   display: grid;
   place-items: center;
+  font-size: 12px;
   font-weight: 700;
   opacity: 0.65;
 }
@@ -985,7 +1037,7 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 6px;
 }
 .sliderBtn {
   width: 36px;
@@ -998,24 +1050,33 @@ onMounted(async () => {
   line-height: 1;
   cursor: pointer;
 }
+.sliderBtnCompact {
+  width: 26px;
+  height: 26px;
+  font-size: 16px;
+  border-radius: 8px;
+}
 .sliderCounter {
   font-size: 13px;
   opacity: 0.85;
 }
+.mediaCol .sliderCounter {
+  font-size: 11px;
+}
 .infoCol {
-  flex: 1 1 280px;
+  flex: 1 1 0;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 8px;
   min-width: 0;
 }
 .summaryBlock {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 4px;
 }
 .summaryBlockBottom {
-  padding-top: 10px;
+  padding-top: 6px;
   border-top: 1px solid var(--app-ui-divider);
 }
 .summaryRow {
@@ -1027,23 +1088,28 @@ onMounted(async () => {
 .summaryLabel {
   font-weight: 700;
   opacity: 0.75;
-  font-size: 13px;
+  font-size: 12px;
 }
 .summaryValue {
   text-align: right;
   font-weight: 600;
+  font-size: 13px;
   word-break: break-word;
 }
 .summaryStrong {
-  font-size: 16px;
+  font-size: 15px;
   font-weight: 800;
 }
 .cardActions {
   display: flex;
   flex-wrap: wrap;
-  gap: 10px;
-  margin-top: auto;
+  gap: 8px;
+  margin-top: 4px;
   align-items: center;
+}
+.cardActions .button {
+  padding: 8px 12px;
+  font-size: 13px;
 }
 .cardActions :deep(.deleteBtn) {
   border: 1px solid var(--app-ui-field-border);
@@ -1067,8 +1133,8 @@ onMounted(async () => {
   padding: 16px;
 }
 .detailModal {
-  width: min(960px, 100%);
-  max-height: min(90vh, 900px);
+  width: min(1040px, 100%);
+  max-height: min(92vh, 920px);
   display: flex;
   flex-direction: column;
   border-radius: 16px;
@@ -1097,19 +1163,37 @@ onMounted(async () => {
   padding: 8px 12px;
   cursor: pointer;
 }
+.detailContent {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: stretch;
+  gap: 16px;
+  padding: 12px 16px;
+  min-height: 0;
+  overflow: hidden;
+}
 .detailCarousel {
-  flex-shrink: 0;
-  padding: 0 16px 12px;
-  border-bottom: 1px solid var(--app-ui-modal-header-border);
+  flex: 0 0 200px;
+  width: 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 .detailCarouselViewport {
   position: relative;
-  aspect-ratio: 16 / 9;
-  max-height: 360px;
-  border-radius: 12px;
+  width: 100%;
+  height: 130px;
+  border-radius: 10px;
   overflow: hidden;
   background: var(--app-ui-slider-bg);
   border: 1px solid var(--app-ui-slider-border);
+}
+.detailCarouselViewportZoom {
+  cursor: zoom-in;
+}
+.detailCarouselViewportZoom:focus-visible {
+  outline: 2px solid rgba(56, 189, 248, 0.65);
+  outline-offset: 2px;
 }
 .detailCarouselImg {
   width: 100%;
@@ -1129,15 +1213,17 @@ onMounted(async () => {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  margin-top: 10px;
+  gap: 8px;
 }
 .detailBody {
-  padding: 14px 16px;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
   overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 14px;
 }
 .detailStrong {
   font-weight: 800;
@@ -1148,12 +1234,15 @@ onMounted(async () => {
   font-weight: 800;
   opacity: 0.95;
 }
+.detailSection {
+  padding-bottom: 4px;
+}
 .detailDl {
   display: grid;
-  grid-template-columns: minmax(120px, 38%) 1fr;
-  gap: 8px 12px;
+  grid-template-columns: minmax(140px, 32%) 1fr;
+  gap: 10px 16px;
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
 }
 .detailDl dt {
   margin: 0;
@@ -1180,6 +1269,32 @@ onMounted(async () => {
   }
   .locationRow {
     grid-template-columns: 1fr;
+  }
+  .propertyCard {
+    flex-wrap: wrap;
+  }
+  .mediaCol {
+    flex: 1 1 100%;
+    width: 100%;
+    max-width: 100%;
+  }
+  .sliderViewport {
+    height: 140px;
+  }
+  .detailContent {
+    flex-direction: column;
+    overflow: auto;
+  }
+  .detailCarousel {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+  .detailCarouselViewport {
+    height: 160px;
+  }
+  .detailBody {
+    flex: 1 1 auto;
+    overflow: visible;
   }
 }
 </style>
