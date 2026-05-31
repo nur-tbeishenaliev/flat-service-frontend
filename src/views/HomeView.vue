@@ -29,6 +29,8 @@ import router from '../router';
       <div class="actions">
         <button class="button" type="button" @click="router.push({ name: 'users' })">Пользователи</button>
         <button class="button" type="button" @click="router.push({ name: 'cards' })">Объявления</button>
+        <button class="button" type="button" @click="router.push({ name: 'buy-requests' })">Заявки на покупку</button>
+        <button class="button" type="button" @click="router.push({ name: 'sell-requests' })">Заявки на продажу</button>
       </div>
     </div>
   </section>

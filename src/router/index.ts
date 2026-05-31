@@ -8,6 +8,8 @@ const RegisterUserView = () => import('../views/RegisterUserView.vue');
 const FlatCardsSearchView = () => import('../views/FlatCardsSearchView.vue');
 const CardCreateView = () => import('../views/CardCreateView.vue');
 const CardEditView = () => import('../views/CardEditView.vue');
+const BuyRequestsView = () => import('../views/BuyRequestsView.vue');
+const SellRequestsView = () => import('../views/SellRequestsView.vue');
 
 const router = createRouter({
   history: createWebHistory(),
@@ -52,6 +54,18 @@ const router = createRouter({
       path: '/cards/:id/edit',
       name: 'card-edit',
       component: CardEditView,
+      meta: { public: false },
+    },
+    {
+      path: '/buy-requests',
+      name: 'buy-requests',
+      component: BuyRequestsView,
+      meta: { public: false },
+    },
+    {
+      path: '/sell-requests',
+      name: 'sell-requests',
+      component: SellRequestsView,
       meta: { public: false },
     },
   ],
