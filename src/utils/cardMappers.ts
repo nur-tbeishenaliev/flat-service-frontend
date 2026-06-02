@@ -10,6 +10,11 @@ import type {
 
 const CARD_EDIT_STORAGE_PREFIX = 'card-edit-';
 const CARD_EDIT_IMAGES_PREFIX = 'card-edit-images-';
+const CARD_EDIT_META_PREFIX = 'card-edit-meta-';
+
+export type CardEditMeta = {
+  createdByUserId: number | null;
+};
 
 export function cardEditStorageKey(cardId: number): string {
   return `${CARD_EDIT_STORAGE_PREFIX}${cardId}`;
@@ -36,6 +41,24 @@ export function loadCardEditImages(cardId: number): CardImageItem[] {
 
 export function saveCardEditDraft(cardId: number, dto: CardRequestDto): void {
   sessionStorage.setItem(cardEditStorageKey(cardId), JSON.stringify(dto));
+}
+
+export function cardEditMetaStorageKey(cardId: number): string {
+  return `${CARD_EDIT_META_PREFIX}${cardId}`;
+}
+
+export function saveCardEditMeta(cardId: number, meta: CardEditMeta): void {
+  sessionStorage.setItem(cardEditMetaStorageKey(cardId), JSON.stringify(meta));
+}
+
+export function loadCardEditMeta(cardId: number): CardEditMeta | null {
+  const raw = sessionStorage.getItem(cardEditMetaStorageKey(cardId));
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as CardEditMeta;
+  } catch {
+    return null;
+  }
 }
 
 export function loadCardEditDraft(cardId: number): CardRequestDto | null {

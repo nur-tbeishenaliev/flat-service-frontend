@@ -7,7 +7,14 @@ import DeleteCard from '../components/DeleteCard.vue';
 import ImageLightbox from '../components/ImageLightbox.vue';
 import type { CardImageItem } from '../api/cards';
 import { cardImageUrl } from '../utils/cardImageUrl';
-import { cardListItemToRequestDto, saveCardEditDraft, saveCardEditImages } from '../utils/cardMappers';
+import { getCurrentUser } from '../auth/currentUser';
+import {
+  cardListItemToRequestDto,
+  saveCardEditDraft,
+  saveCardEditImages,
+  saveCardEditMeta,
+} from '../utils/cardMappers';
+import { canManageCard, canViewOwnerContacts, parseCreatedByUserId } from '../utils/cardPermissions';
 import {
   ObjectStatusLabels,
   OfferTypeLabels,
@@ -387,8 +394,17 @@ function parseCreatedBy(raw: unknown): CreatedByDisplay | null {
   };
 }
 
+const currentUser = computed(() => getCurrentUser());
+
 const detailOwner = computed(() => (detailCard.value ? parseOwnerInfo(detailCard.value.ownerInfo) : null));
 const detailCreatedBy = computed(() => (detailCard.value ? parseCreatedBy(detailCard.value.createdBy) : null));
+const detailCanViewOwnerContacts = computed(() =>
+  detailCard.value ? canViewOwnerContacts(currentUser.value, detailCard.value) : false,
+);
+
+function canManageCardRow(row: CardListItem): boolean {
+  return canManageCard(currentUser.value, row);
+}
 const detailDictionaryRows = computed(() =>
   detailCard.value ? dictionaryEntries(detailCard.value.dictionaryValues as Record<string, unknown> | undefined) : [],
 );
@@ -427,8 +443,10 @@ function onAddCard() {
 }
 
 function onEditCard(row: CardListItem) {
+  if (!canManageCardRow(row)) return;
   saveCardEditDraft(row.id, cardListItemToRequestDto(row));
   saveCardEditImages(row.id, row.images ?? []);
+  saveCardEditMeta(row.id, { createdByUserId: parseCreatedByUserId(row.createdBy) });
   router.push({ name: 'card-edit', params: { id: String(row.id) } });
 }
 
@@ -660,8 +678,10 @@ onMounted(async () => {
 
           <div class="cardActions">
             <button class="button" type="button" @click="openDetails(row)">Детально</button>
-            <button class="button button-secondary" type="button" @click="onEditCard(row)">Изменить</button>
-            <DeleteCard :card-id="row.id" class="deleteBtn" @deleted="onCardDeleted" />
+            <template v-if="canManageCardRow(row)">
+              <button class="button button-secondary" type="button" @click="onEditCard(row)">Изменить</button>
+              <DeleteCard :card-id="row.id" class="deleteBtn" @deleted="onCardDeleted" />
+            </template>
           </div>
         </div>
       </article>
@@ -760,12 +780,20 @@ onMounted(async () => {
               <dd>{{ detailOwner.firstName || '—' }}</dd>
               <dt>Фамилия</dt>
               <dd>{{ detailOwner.lastName || '—' }}</dd>
-              <dt>Телефон</dt>
-              <dd>{{ detailOwner.phoneNumber || '—' }}</dd>
-              <dt>Email</dt>
-              <dd>{{ detailOwner.email || '—' }}</dd>
-              <dt>Другое</dt>
-              <dd>{{ detailOwner.other || '—' }}</dd>
+              <template v-if="detailCanViewOwnerContacts">
+                <dt>Телефон</dt>
+                <dd>{{ detailOwner.phoneNumber || '—' }}</dd>
+                <dt>Email</dt>
+                <dd>{{ detailOwner.email || '—' }}</dd>
+                <dt>Другое</dt>
+                <dd>{{ detailOwner.other || '—' }}</dd>
+              </template>
+              <template v-else>
+                <dt>Контакты</dt>
+                <dd class="detailRestricted muted">
+                  Доступны только автору объявления и администратору
+                </dd>
+              </template>
             </dl>
           </section>
 
@@ -1255,6 +1283,9 @@ onMounted(async () => {
 }
 .detailMultiline {
   white-space: pre-wrap;
+}
+.detailRestricted {
+  font-size: 13px;
 }
 .detailFooter {
   padding: 12px 16px 16px;

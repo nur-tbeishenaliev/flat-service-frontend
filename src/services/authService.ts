@@ -1,4 +1,5 @@
-import { login as loginApi } from '../api/auth';
+import { fetchCurrentUser, login as loginApi, parseCurrentUser } from '../api/auth';
+import { setCurrentUser } from '../auth/currentUser';
 import { setSessionPresent } from '../auth/session';
 
 export type LoginCredentials = {
@@ -21,8 +22,23 @@ export async function login(credentials: LoginCredentials): Promise<LoginResult>
   }
 
   // Backend is expected to set JSESSIONID cookie.
-  // We only cache a "session present" flag for route guarding.
   setSessionPresent();
+
+  const meRes = await fetchCurrentUser();
+  const me = await parseCurrentUser(meRes);
+  if (me) {
+    setCurrentUser(me);
+  }
+
   return { ok: true };
+}
+
+export async function loadCurrentUserFromSession(): Promise<boolean> {
+  const res = await fetchCurrentUser();
+  const me = await parseCurrentUser(res);
+  if (!me) return false;
+  setCurrentUser(me);
+  setSessionPresent();
+  return true;
 }
 

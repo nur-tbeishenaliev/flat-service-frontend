@@ -5,7 +5,9 @@ import router from '../router';
 import UpdateCard from '../components/UpdateCard.vue';
 import type { CardImageItem } from '../api/cards';
 import type { CardRequestDto } from '../types/card.types';
-import { loadCardEditDraft, loadCardEditImages } from '../utils/cardMappers';
+import { getCurrentUser } from '../auth/currentUser';
+import { loadCardEditDraft, loadCardEditImages, loadCardEditMeta } from '../utils/cardMappers';
+import { isAdminUser } from '../utils/cardPermissions';
 
 const route = useRoute();
 
@@ -22,6 +24,16 @@ onMounted(() => {
 
   const draft = loadCardEditDraft(cardId.value);
   if (!draft) {
+    router.replace({ name: 'cards' });
+    return;
+  }
+
+  const user = getCurrentUser();
+  const meta = loadCardEditMeta(cardId.value);
+  const allowed =
+    user &&
+    (isAdminUser(user) || (meta?.createdByUserId != null && meta.createdByUserId === user.id));
+  if (!allowed) {
     router.replace({ name: 'cards' });
     return;
   }

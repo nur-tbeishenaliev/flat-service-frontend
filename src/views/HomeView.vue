@@ -1,6 +1,11 @@
 <script setup lang="ts">
+import { computed } from 'vue';
+import { getCurrentUser } from '../auth/currentUser';
 import { clearSession } from '../auth/session';
 import router from '../router';
+import { isAdminUser } from '../utils/cardPermissions';
+
+const showUsersLink = computed(() => isAdminUser(getCurrentUser()));
 </script>
 
 <template>
@@ -27,7 +32,9 @@ import router from '../router';
       </p>
 
       <div class="actions">
-        <button class="button" type="button" @click="router.push({ name: 'users' })">Пользователи</button>
+        <button v-if="showUsersLink" class="button" type="button" @click="router.push({ name: 'users' })">
+          Пользователи
+        </button>
         <button class="button" type="button" @click="router.push({ name: 'cards' })">Объявления</button>
         <button class="button" type="button" @click="router.push({ name: 'buy-requests' })">Заявки на покупку</button>
         <button class="button" type="button" @click="router.push({ name: 'sell-requests' })">Заявки на продажу</button>

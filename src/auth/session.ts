@@ -1,3 +1,5 @@
+import { clearCurrentUser } from './currentUser';
+
 const SESSION_KEY = 'flatService.session';
 
 export function hasSession(): boolean {
@@ -10,5 +12,5 @@ export function setSessionPresent(): void {
 
 export function clearSession(): void {
   localStorage.removeItem(SESSION_KEY);
+  clearCurrentUser();
 }
-
